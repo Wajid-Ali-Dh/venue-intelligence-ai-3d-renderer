@@ -1,0 +1,30 @@
+# Secrets
+.env
+.modal.toml
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# Build output
+dist/
+
+# Point cloud files (large — generated or fetched at runtime)
+# NOTE: concession_fallback.ply is committed intentionally
+*.ply
+!sample_scenes/concession_fallback.ply
+*.laz
+*.e57
+
+# OS
+.DS_Store
+Thumbs.db

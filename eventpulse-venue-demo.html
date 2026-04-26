@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EventPulse — The Concession | Venue Intelligence Demo</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500&display=swap');
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    overflow: hidden;
+    font-family: 'DM Sans', sans-serif;
+    cursor: crosshair;
+  }
+
+  canvas { display: block; }
+
+  /* ── HUD OVERLAY ── */
+  #hud {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  /* Top bar */
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 28px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, transparent 100%);
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 22px;
+    letter-spacing: 3px;
+    color: #fff;
+  }
+  .logo span { color: #4ade80; }
+
+  .venue-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 14px;
+    letter-spacing: 4px;
+    color: rgba(255,255,255,0.5);
+    text-transform: uppercase;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #4ade80;
+    box-shadow: 0 0 8px #4ade80;
+    animation: pulse 1.5s infinite;
+    display: inline-block;
+    margin-right: 8px;
+  }
+  .live-label {
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: #4ade80;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+
+  /* Phase label */
+  #phase-label {
+    position: absolute;
+    bottom: 80px; left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 42px;
+    letter-spacing: 6px;
+    color: #fff;
+    text-shadow: 0 0 40px rgba(74,222,128,0.6);
+    opacity: 0;
+    transition: opacity 0.6s ease;
+    white-space: nowrap;
+    text-align: center;
+  }
+  #phase-label.visible { opacity: 1; }
+
+  /* Progress bar */
+  #progress-bar {
+    position: absolute;
+    bottom: 60px; left: 50%;
+    transform: translateX(-50%);
+    width: 200px; height: 2px;
+    background: rgba(255,255,255,0.15);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  #progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #4ade80, #22d3ee);
+    width: 0%;
+    transition: width 0.1s linear;
+  }
+
+  /* Controls hint */
+  #controls-hint {
+    position: absolute;
+    bottom: 28px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: rgba(255,255,255,0.35);
+    text-transform: uppercase;
+    opacity: 0;
+    transition: opacity 0.6s;
+    white-space: nowrap;
+  }
+  #controls-hint.visible { opacity: 1; }
+
+  /* Corner data panels */
+  .corner-panel {
+    position: absolute;
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(74,222,128,0.2);
+    backdrop-filter: blur(8px);
+    padding: 12px 16px;
+    border-radius: 4px;
+    min-width: 140px;
+  }
+  #panel-tl { top: 70px; left: 28px; }
+  #panel-tr { top: 70px; right: 28px; }
+
+  .panel-label {
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: rgba(74,222,128,0.7);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .panel-value {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 20px;
+    color: #fff;
+    letter-spacing: 2px;
+    line-height: 1.1;
+  }
+  .panel-sub {
+    font-size: 10px;
+    color: rgba(255,255,255,0.4);
+    margin-top: 2px;
+  }
+
+  /* Crosshair (walkthrough mode) */
+  #crosshair {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 20px; height: 20px;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  #crosshair.visible { opacity: 0.6; }
+  #crosshair::before, #crosshair::after {
+    content: '';
+    position: absolute;
+    background: #4ade80;
+  }
+  #crosshair::before { width: 100%; height: 1px; top: 50%; left: 0; }
+  #crosshair::after  { width: 1px; height: 100%; left: 50%; top: 0; }
+
+  /* Scan lines overlay */
+  #scanlines {
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+  }
+
+  /* Intro splash */
+  #intro {
+    position: fixed; inset: 0;
+    background: #000;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column;
+    gap: 24px;
+    z-index: 100;
+    transition: opacity 1s ease;
+  }
+  #intro.hidden { opacity: 0; pointer-events: none; }
+
+  .intro-logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 52px;
+    letter-spacing: 8px;
+    color: #fff;
+  }
+  .intro-logo span { color: #4ade80; }
+
+  .intro-subtitle {
+    font-size: 12px;
+    letter-spacing: 5px;
+    color: rgba(255,255,255,0.4);
+    text-transform: uppercase;
+  }
+
+  .intro-venue {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 18px;
+    letter-spacing: 4px;
+    color: rgba(74,222,128,0.8);
+    text-transform: uppercase;
+    margin-top: 8px;
+  }
+
+  #launch-btn {
+    margin-top: 16px;
+    padding: 14px 40px;
+    background: transparent;
+    border: 1px solid rgba(74,222,128,0.6);
+    color: #4ade80;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    cursor: pointer;
+    pointer-events: all;
+    transition: all 0.3s;
+    border-radius: 2px;
+  }
+  #launch-btn:hover {
+    background: rgba(74,222,128,0.1);
+    box-shadow: 0 0 20px rgba(74,222,128,0.2);
+  }
+
+  .dev-note {
+    font-size: 10px;
+    color: rgba(255,255,255,0.2);
+    letter-spacing: 1px;
+    text-align: center;
+    max-width: 400px;
+  }
+
+  /* Phase nav buttons */
+  #phase-nav {
+    position: absolute;
+    bottom: 28px; right: 28px;
+    display: flex; gap: 8px;
+    pointer-events: all;
+  }
+  .phase-btn {
+    padding: 8px 14px;
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: rgba(255,255,255,0.5);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 10px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    border-radius: 2px;
+  }
+  .phase-btn:hover, .phase-btn.active {
+    border-color: rgba(74,222,128,0.5);
+    color: #4ade80;
+    background: rgba(74,222,128,0.08);
+  }
+</style>
+</head>
+<body>
+
+<!-- ══ INTRO SPLASH ══ -->
+<div id="intro">
+  <div class="intro-logo">Event<span>Pulse</span></div>
+  <div class="intro-subtitle">Venue Intelligence Platform</div>
+  <div class="intro-venue">⬦ The Concession Golf Club · Bradenton, FL ⬦</div>
+  <button id="launch-btn" onclick="startDemo()">Launch Venue Demo</button>
+  <p class="dev-note">
+    DEVELOPER NOTE: Replace placeholder geometry with Lyra 2.0 .ply output.<br>
+    See <code>// LYRA_SWAP</code> comments throughout the scene setup.
+  </p>
+</div>
+
+<!-- ══ HUD ══ -->
+<div id="hud">
+  <div id="scanlines"></div>
+
+  <!-- Top bar -->
+  <div id="topbar">
+    <div class="logo">Event<span>Pulse</span></div>
+    <div class="venue-title">The Concession · Senior PGA Tour</div>
+    <div>
+      <span class="status-dot"></span>
+      <span class="live-label">Venue AI Active</span>
+    </div>
+  </div>
+
+  <!-- Data panels -->
+  <div class="corner-panel" id="panel-tl">
+    <div class="panel-label">Altitude</div>
+    <div class="panel-value" id="altitude-val">0 FT</div>
+    <div class="panel-sub">Camera elevation</div>
+  </div>
+  <div class="corner-panel" id="panel-tr">
+    <div class="panel-label">Scene Mode</div>
+    <div class="panel-value" id="mode-val">INIT</div>
+    <div class="panel-sub" id="mode-sub">Initializing...</div>
+  </div>
+
+  <!-- Phase label -->
+  <div id="phase-label">INITIALIZING</div>
+  <div id="progress-bar"><div id="progress-fill"></div></div>
+  <div id="controls-hint" id="controls-hint">W/A/S/D · MOUSE TO LOOK · SPACE TO PAUSE</div>
+
+  <!-- Crosshair -->
+  <div id="crosshair"></div>
+
+  <!-- Phase nav -->
+  <div id="phase-nav">
+    <button class="phase-btn" onclick="goToPhase(0)">Drop In</button>
+    <button class="phase-btn" onclick="goToPhase(1)">Flyover</button>
+    <button class="phase-btn" onclick="goToPhase(2)">Walkthrough</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  EVENTPULSE VENUE DEMO — The Concession Golf Club
+//  Three.js R128
+//
+//  DEVELOPER HANDOFF NOTES:
+//  ─────────────────────────
+//  1. Run Lyra 2.0 on your venue footage (see README)
+//  2. Find all // LYRA_SWAP comments below
+//  3. Replace placeholder THREE.Mesh objects with
+//     your loaded .ply point cloud / mesh
+//  4. The camera animation sequences are plug-and-play
+//     — they work with any scene geometry
+//
+//  Lyra 2.0 pipeline:
+//    footage → lyra2 model → .ply (3DGS) → THREE.js loader
+//    npm: three-stdlib has PLYLoader built in
+// ═══════════════════════════════════════════════════════
+
+const scene    = new THREE.Scene();
+const camera   = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 2000);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+document.body.prepend(renderer.domElement);
+
+// ── RESIZE ──
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ═══════════════════════════════════════════════════════
+//  SCENE SETUP — PLACEHOLDER VENUE GEOMETRY
+//  // LYRA_SWAP: Replace entire section below with
+//  your loaded Lyra 2.0 scene output
+// ═══════════════════════════════════════════════════════
+
+// Sky gradient
+const skyGeo = new THREE.SphereGeometry(800, 32, 16);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  uniforms: { topColor: { value: new THREE.Color(0x0a1628) }, botColor: { value: new THREE.Color(0x1a3a1a) } },
+  vertexShader: `varying vec3 vPos; void main(){ vPos=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader: `uniform vec3 topColor,botColor; varying vec3 vPos;
+    void main(){ float t=clamp((vPos.y+200.0)/600.0,0.0,1.0); gl_FragColor=vec4(mix(botColor,topColor,t),1.0); }`
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+// Fog
+scene.fog = new THREE.FogExp2(0x0d2010, 0.0018);
+
+// Sun
+const sunLight = new THREE.DirectionalLight(0xfff5e0, 2.5);
+sunLight.position.set(100, 180, 80);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.far = 600;
+sunLight.shadow.camera.left = -200;
+sunLight.shadow.camera.right = 200;
+sunLight.shadow.camera.top = 200;
+sunLight.shadow.camera.bottom = -200;
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x334422, 1.2));
+
+// Hemi light (sky/ground)
+scene.add(new THREE.HemisphereLight(0x223311, 0x112200, 0.8));
+
+// ── TERRAIN ── // LYRA_SWAP: replace with mesh from Lyra PLY
+function makeTerrain() {
+  const w = 300, d = 300, segs = 80;
+  const geo = new THREE.PlaneGeometry(w, d, segs, segs);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getY(i);
+    let y = 0;
+    y += Math.sin(x * 0.02) * 3;
+    y += Math.sin(z * 0.015) * 2;
+    y += Math.sin(x * 0.05 + z * 0.03) * 1.5;
+    y += (Math.random() - 0.5) * 0.8;
+    // fairway depression
+    const dist = Math.sqrt(x*x + z*z);
+    if (dist < 60) y -= 1.5 * (1 - dist/60);
+    pos.setZ(i, y);
+  }
+  geo.computeVertexNormals();
+  geo.rotateX(-Math.PI/2);
+
+  // Vertex colors for terrain types
+  const colors = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const dist = Math.sqrt(x*x + z*z);
+    // Fairway (green), rough (dark green), sand (tan)
+    const isSand = (Math.abs(x - 30) < 12 && Math.abs(z + 20) < 8) ||
+                   (Math.abs(x + 25) < 10 && Math.abs(z - 15) < 7);
+    const isGreen = dist < 20;
+    const isFairway = dist < 60 && dist > 20;
+    if (isSand)         colors.push(0.76, 0.69, 0.50);
+    else if (isGreen)   colors.push(0.18, 0.55, 0.20);
+    else if (isFairway) colors.push(0.22, 0.48, 0.18);
+    else                colors.push(0.12, 0.30, 0.10);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+scene.add(makeTerrain());
+
+// ── WATER HAZARD ── // LYRA_SWAP
+function makeWater() {
+  const geo = new THREE.PlaneGeometry(45, 20);
+  geo.rotateX(-Math.PI/2);
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0x1a4a6a, roughness: 0.05, metalness: 0.1,
+    transparent: true, opacity: 0.85
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(-50, -0.5, 30);
+  mesh.rotation.y = 0.4;
+  // animated in render loop
+  mesh.userData.isWater = true;
+  return mesh;
+}
+const water = makeWater();
+scene.add(water);
+
+// ── TREES ── // LYRA_SWAP
+function makeTree(x, y, z, h = 1) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.3*h, 0.5*h, 2*h, 6),
+    new THREE.MeshLambertMaterial({ color: 0x4a2e0a })
+  );
+  trunk.position.y = h;
+  trunk.castShadow = true;
+  g.add(trunk);
+  const foliage = new THREE.Mesh(
+    new THREE.ConeGeometry(2.5*h, 5*h, 7),
+    new THREE.MeshLambertMaterial({ color: new THREE.Color(0.08 + Math.random()*0.05, 0.35 + Math.random()*0.1, 0.08) })
+  );
+  foliage.position.y = 2*h + 2.5*h;
+  foliage.castShadow = true;
+  g.add(foliage);
+  g.position.set(x, y, z);
+  g.rotation.y = Math.random() * Math.PI * 2;
+  return g;
+}
+
+// Tree lines
+const treePositions = [
+  [-70,0,-80],[-65,1,-60],[-72,0,-40],[-68,0,-20],[-75,1,0],[-70,0,20],[-68,0,40],
+  [75,0,-80],[70,1,-60],[72,0,-40],[68,0,-20],[75,1,0],[70,0,20],[72,0,40],
+  [-40,0,80],[-20,0,85],[0,0,82],[20,0,85],[40,0,80],
+  [-30,0,-90],[-10,0,-88],[10,0,-90],[30,0,-88],
+];
+treePositions.forEach(([x,y,z]) => scene.add(makeTree(x, y, z, 0.7 + Math.random()*0.6)));
+
+// ── CLUBHOUSE ── // LYRA_SWAP
+function makeClubhouse() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(30, 8, 15),
+    new THREE.MeshLambertMaterial({ color: 0xe8e0cc })
+  );
+  body.position.y = 4;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(32, 1.5, 17),
+    new THREE.MeshLambertMaterial({ color: 0x3a2a1a })
+  );
+  roof.position.y = 8.5;
+  roof.castShadow = true;
+  g.add(roof);
+  // Columns
+  for (let i = -12; i <= 12; i += 6) {
+    const col = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.4, 0.4, 8, 8),
+      new THREE.MeshLambertMaterial({ color: 0xffffff })
+    );
+    col.position.set(i, 4, 7.5);
+    col.castShadow = true;
+    g.add(col);
+  }
+  g.position.set(0, 0, -100);
+  return g;
+}
+scene.add(makeClubhouse());
+
+// ── FLAG / PIN ── // LYRA_SWAP
+function makeFlag(x, z) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.06, 4.5, 6),
+    new THREE.MeshLambertMaterial({ color: 0xdddddd })
+  );
+  pole.position.y = 2.25;
+  g.add(pole);
+  const flag = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.2, 0.7),
+    new THREE.MeshLambertMaterial({ color: 0xff3333, side: THREE.DoubleSide })
+  );
+  flag.position.set(0.6, 4.2, 0);
+  g.add(flag);
+  const cup = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.3, 0.3, 0.1, 12),
+    new THREE.MeshLambertMaterial({ color: 0x333333 })
+  );
+  cup.position.y = 0.05;
+  g.add(cup);
+  g.position.set(x, 0, z);
+  return g;
+}
+scene.add(makeFlag(0, 0));
+scene.add(makeFlag(-80, 50));
+scene.add(makeFlag(85, -40));
+
+// ── SCOREBOARD ──
+function makeScoreboard() {
+  const g = new THREE.Group();
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(12, 4, 0.4),
+    new THREE.MeshLambertMaterial({ color: 0x1a1a2e })
+  );
+  board.position.y = 5;
+  g.add(board);
+  ['left','right'].forEach((side, i) => {
+    const leg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 10, 0.4),
+      new THREE.MeshLambertMaterial({ color: 0x333333 })
+    );
+    leg.position.set(i === 0 ? -4.5 : 4.5, 5, 0);
+    g.add(leg);
+  });
+  g.position.set(35, 0, -15);
+  g.rotation.y = -0.3;
+  return g;
+}
+scene.add(makeScoreboard());
+
+// ── PATH / CART PATHS ──
+function makePath() {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-5, 0.1, -95),
+    new THREE.Vector3(-8, 0.1, -60),
+    new THREE.Vector3(-15, 0.1, -30),
+    new THREE.Vector3(-20, 0.1, 0),
+    new THREE.Vector3(-15, 0.1, 30),
+    new THREE.Vector3(-5, 0.1, 55),
+    new THREE.Vector3(10, 0.1, 70),
+  ]);
+  const pts = curve.getPoints(80);
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const mat = new THREE.LineBasicMaterial({ color: 0xaaaaaa, opacity: 0.4, transparent: true });
+  return new THREE.Line(geo, mat);
+}
+scene.add(makePath());
+
+// ═══════════════════════════════════════════════════════
+//  CAMERA ANIMATION SYSTEM
+// ═══════════════════════════════════════════════════════
+
+const camState = {
+  phase: -1,     // -1 = intro, 0 = dropin, 1 = flyover, 2 = walkthrough
+  t: 0,
+  paused: false,
+  target: new THREE.Vector3(0, 0, 0),
+};
+
+// Keyframe paths for each phase
+const phases = {
+  // PHASE 0: SATELLITE DROP-IN
+  // Camera descends from high altitude, spirals down to course overview
+  dropin: {
+    duration: 8,
+    label: 'DROPPING IN',
+    modeLabel: 'AERIAL',
+    modeSub: 'Satellite descent',
+    getPos(t) {
+      const ease = 1 - Math.pow(1 - t, 3);
+      const angle = t * Math.PI * 3;  // 1.5 rotations
+      const radius = 180 * (1 - ease * 0.8);
+      const height = 450 - ease * 410;  // 450 → 40
+      return new THREE.Vector3(
+        Math.cos(angle) * radius,
+        height,
+        Math.sin(angle) * radius
+      );
+    },
+    getTarget(t) {
+      return new THREE.Vector3(0, 0, 0);
+    }
+  },
+
+  // PHASE 1: FLYOVER
+  // Low cinematic sweep across the course
+  flyover: {
+    duration: 12,
+    label: 'COURSE FLYOVER',
+    modeLabel: 'FLYOVER',
+    modeSub: 'AI course mapping',
+    getPos(t) {
+      const ease = t < 0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+      const x = -130 + ease * 260;
+      const z = -30 + Math.sin(ease * Math.PI) * 60;
+      const y = 18 + Math.sin(ease * Math.PI * 2) * 6;
+      return new THREE.Vector3(x, y, z);
+    },
+    getTarget(t) {
+      const ease = t < 0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+      const x = -130 + ease * 260 + 40;
+      return new THREE.Vector3(x, 2, 0);
+    }
+  },
+
+  // PHASE 2: WALKTHROUGH (manual control)
+  walkthrough: {
+    duration: Infinity,
+    label: 'WALKTHROUGH MODE',
+    modeLabel: 'GROUND',
+    modeSub: 'First-person navigation',
+    startPos: new THREE.Vector3(-10, 2.8, 50),
+    startTarget: new THREE.Vector3(-10, 2.8, -30),
+  }
+};
+
+// ── Walkthrough controls ──
+const keys = {};
+document.addEventListener('keydown', e => keys[e.code] = true);
+document.addEventListener('keyup',   e => keys[e.code] = false);
+
+let isPointerLocked = false;
+let yaw = 0, pitch = 0;
+
+renderer.domElement.addEventListener('click', () => {
+  if (camState.phase === 2) renderer.domElement.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', () => {
+  isPointerLocked = document.pointerLockElement === renderer.domElement;
+});
+document.addEventListener('mousemove', e => {
+  if (!isPointerLocked || camState.phase !== 2) return;
+  yaw   -= e.movementX * 0.002;
+  pitch -= e.movementY * 0.002;
+  pitch = Math.max(-Math.PI/3, Math.min(Math.PI/3, pitch));
+});
+
+// ── Phase transitions ──
+function goToPhase(p) {
+  camState.phase = p;
+  camState.t = 0;
+  document.querySelectorAll('.phase-btn').forEach((b,i) => b.classList.toggle('active', i === p));
+
+  const ph = [phases.dropin, phases.flyover, phases.walkthrough][p];
+  showLabel(ph.label);
+  document.getElementById('mode-val').textContent = ph.modeLabel;
+  document.getElementById('mode-sub').textContent = ph.modeSub;
+
+  const crosshair = document.getElementById('crosshair');
+  const hint = document.getElementById('controls-hint');
+  if (p === 2) {
+    crosshair.classList.add('visible');
+    hint.classList.add('visible');
+    camera.position.copy(phases.walkthrough.startPos);
+    yaw = Math.PI; pitch = 0;
+  } else {
+    crosshair.classList.remove('visible');
+    hint.classList.remove('visible');
+  }
+}
+
+function showLabel(text) {
+  const el = document.getElementById('phase-label');
+  el.textContent = text;
+  el.classList.add('visible');
+  setTimeout(() => el.classList.remove('visible'), 2200);
+}
+
+// ── Demo start ──
+function startDemo() {
+  document.getElementById('intro').classList.add('hidden');
+  setTimeout(() => {
+    document.getElementById('intro').style.display = 'none';
+    goToPhase(0);
+  }, 1000);
+}
+
+// ═══════════════════════════════════════════════════════
+//  RENDER LOOP
+// ═══════════════════════════════════════════════════════
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  const elapsed = clock.getElapsedTime();
+
+  // Water shimmer
+  if (water.material) {
+    water.material.color.setHSL(0.58, 0.7, 0.18 + Math.sin(elapsed * 0.8) * 0.03);
+  }
+
+  // ── Camera logic ──
+  if (camState.phase === 0) {
+    // Drop-in
+    const ph = phases.dropin;
+    camState.t = Math.min(camState.t + dt / ph.duration, 1);
+    const pos = ph.getPos(camState.t);
+    const tgt = ph.getTarget(camState.t);
+    camera.position.lerp(pos, 0.06);
+    camera.lookAt(tgt);
+    document.getElementById('progress-fill').style.width = (camState.t * 100) + '%';
+    if (camState.t >= 1) setTimeout(() => goToPhase(1), 800);
+  }
+  else if (camState.phase === 1) {
+    // Flyover
+    const ph = phases.flyover;
+    camState.t = Math.min(camState.t + dt / ph.duration, 1);
+    const pos = ph.getPos(camState.t);
+    const tgt = ph.getTarget(camState.t);
+    camera.position.lerp(pos, 0.04);
+    camera.lookAt(tgt);
+    document.getElementById('progress-fill').style.width = (camState.t * 100) + '%';
+    if (camState.t >= 1) setTimeout(() => goToPhase(2), 600);
+  }
+  else if (camState.phase === 2) {
+    // Walkthrough — WASD movement
+    document.getElementById('progress-fill').style.width = '100%';
+    const speed = 12 * dt;
+
+    const dir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+    if (keys['KeyW'] || keys['ArrowUp'])    camera.position.addScaledVector(dir, speed);
+    if (keys['KeyS'] || keys['ArrowDown'])  camera.position.addScaledVector(dir, -speed);
+    if (keys['KeyA'] || keys['ArrowLeft'])  camera.position.addScaledVector(right, -speed);
+    if (keys['KeyD'] || keys['ArrowRight']) camera.position.addScaledVector(right, speed);
+
+    // Clamp to terrain level
+    camera.position.y = 2.8;
+    // Bound to venue
+    camera.position.x = Math.max(-130, Math.min(130, camera.position.x));
+    camera.position.z = Math.max(-110, Math.min(110, camera.position.z));
+
+    // Look direction from yaw/pitch
+    const lookTarget = new THREE.Vector3(
+      camera.position.x + Math.sin(-yaw) * Math.cos(pitch),
+      camera.position.y + Math.sin(pitch) * 10,
+      camera.position.z + Math.cos(-yaw) * Math.cos(pitch)
+    );
+    camera.lookAt(lookTarget);
+  }
+
+  // ── HUD updates ──
+  const alt = Math.round(camera.position.y * 3.28);  // meters → feet approx
+  document.getElementById('altitude-val').textContent = Math.max(0, alt) + ' FT';
+
+  renderer.render(scene, camera);
+}
+
+// ── Initial camera position ──
+camera.position.set(0, 450, 0);
+camera.lookAt(0, 0, 0);
+
+animate();
+</script>
+
+<!--
+═══════════════════════════════════════════════════════
+ DEVELOPER README — Lyra 2.0 Integration
+═══════════════════════════════════════════════════════
+
+ STEP 1: Generate your 3D scene
+ ──────────────────────────────
+   # Install
+   pip install torch torchvision
+   git clone https://github.com/nv-tlabs/lyra
+   cd lyra && pip install -e .
+
+   # Run on venue footage (single image or video frame)
+   python infer.py --input path/to/concession_frame.jpg --output scene.ply
+
+ STEP 2: Load PLY in Three.js
+ ────────────────────────────
+   npm install three-stdlib
+
+   import { PLYLoader } from 'three-stdlib';
+
+   const loader = new PLYLoader();
+   loader.load('scene.ply', (geometry) => {
+     // LYRA_SWAP: replace placeholder scene.add() calls with this
+     const material = new THREE.PointsMaterial({
+       size: 0.02,
+       vertexColors: true
+     });
+     const points = new THREE.Points(geometry, material);
+     points.scale.set(0.1, 0.1, 0.1); // adjust to match scene units
+     scene.add(points);
+   });
+
+ STEP 3: Camera sequences work as-is
+ ────────────────────────────────────
+   The dropin/flyover/walkthrough phases use scene-agnostic
+   coordinates. Just adjust getPos() bounds to match your
+   Lyra scene scale.
+
+ STEP 4: For real-time 3DGS rendering (premium path)
+ ────────────────────────────────────────────────────
+   Use: https://github.com/antimatter15/splat
+   Or:  https://github.com/mkkellogg/GaussianSplats3D
+   Both support Three.js scene integration.
+
+═══════════════════════════════════════════════════════
+-->
+
+</body>
+</html>

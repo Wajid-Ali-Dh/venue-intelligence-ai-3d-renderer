@@ -1,0 +1,12 @@
+# Python virtual environment — always recreated via setup.sh
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Secrets
+.env
+
+# OS
+.DS_Store
+Thumbs.db

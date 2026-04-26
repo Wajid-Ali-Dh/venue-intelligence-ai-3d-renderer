@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EventPulse — Venue Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+  <!-- ── Upload / landing screen ──────────────────────────── -->
+  <div id="upload-screen">
+    <div class="ep-logo">EVENT<span class="pulse">PULSE</span></div>
+    <div class="ep-subtitle">Venue Intelligence Platform</div>
+
+    <div id="drop-zone">
+      <div class="dz-icon">📡</div>
+      <div class="dz-title">Upload Venue Scan</div>
+      <div class="dz-hint">
+        Drag &amp; drop a venue photo (.jpg, .jpeg, .png)<br />
+        or click to browse
+      </div>
+      <input type="file" id="file-input" accept=".jpg,.jpeg,.png,image/*" />
+    </div>
+
+    <!-- Status / progress (hidden until upload starts) -->
+    <div id="status-area">
+      <div id="status-text">Uploading…</div>
+      <div id="progress-bar-wrap">
+        <div id="progress-bar"></div>
+      </div>
+    </div>
+
+    <!-- FOR TESTING ONLY: load fallback PLY directly -->
+    <button id="fallback-btn">⚡ Load Fallback Scene</button>
+
+    <div class="demo-badge-upload">🏌️ Sample golf course scene available</div>
+  </div>
+
+  <!-- ── Viewer screen (hidden until scene loads) ──────────── -->
+  <div id="viewer-screen"></div>
+
+  <!-- ── Bootstrap scripts ─────────────────────────────────── -->
+  <script type="module">
+    import { initHUD, setDemoMode, setBackButtonVisible } from './hud.js';
+    import { goToPhase, loadLyraScene, resetViewerScene } from './viewer.js';
+
+    // Works locally (dev proxy) and on Railway (same-origin)
+    const API_BASE = window.location.hostname === 'localhost'
+      ? 'http://localhost:8000'
+      : '';
+
+    // Initialise HUD DOM
+    initHUD();
+
+    // Wire phase-nav buttons (created by initHUD inside #phase-nav)
+    document.getElementById('phase-nav').addEventListener('click', (e) => {
+      const btn = e.target.closest('.phase-btn');
+      if (!btn) return;
+      goToPhase(Number(btn.dataset.phase));
+    });
+
+    document.getElementById('back-btn').addEventListener('click', () => {
+      transitionToUpload();
+    });
+
+    // ── Transition helpers ───────────────────────────────────
+    function transitionToViewer(isDemoMode = false) {
+      const uploadScreen = document.getElementById('upload-screen');
+      const viewerScreen = document.getElementById('viewer-screen');
+
+      uploadScreen.classList.add('fade-out');
+
+      viewerScreen.classList.add('visible');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => viewerScreen.classList.add('fade-in'));
+      });
+
+      setTimeout(() => { uploadScreen.style.display = 'none'; }, 1100);
+
+      setDemoMode(isDemoMode);
+      setBackButtonVisible(true);
+    }
+
+    function transitionToUpload() {
+      const uploadScreen = document.getElementById('upload-screen');
+      const viewerScreen = document.getElementById('viewer-screen');
+      const statusArea = document.getElementById('status-area');
+      const statusText = document.getElementById('status-text');
+      const bar = document.getElementById('progress-bar');
+      const fileInput = document.getElementById('file-input');
+
+      resetViewerScene();
+      setDemoMode(false);
+      setBackButtonVisible(false);
+
+      viewerScreen.classList.remove('fade-in');
+      viewerScreen.classList.remove('visible');
+
+      uploadScreen.style.display = 'flex';
+      uploadScreen.classList.remove('fade-out');
+
+      statusArea.classList.remove('visible');
+      statusText.textContent = 'Uploading…';
+      bar.style.width = '0%';
+      fileInput.value = '';
+    }
+
+    function onProgress(pct) {
+      const statusArea = document.getElementById('status-area');
+      const bar        = document.getElementById('progress-bar');
+      const statusText = document.getElementById('status-text');
+      statusArea.classList.add('visible');
+      statusText.textContent = pct < 100 ? `Loading… ${pct}%` : 'Rendering scene…';
+      bar.style.width = pct + '%';
+    }
+
+    function onReady(pointCloud, isDemoMode = false) {
+      transitionToViewer(isDemoMode);
+      // Small delay so viewer is visible before phase starts
+      setTimeout(() => goToPhase(0), 400);
+    }
+
+    // ── Fallback / demo button ───────────────────────────────
+    document.getElementById('fallback-btn').addEventListener('click', () => {
+      document.getElementById('status-area').classList.add('visible');
+      document.getElementById('status-text').textContent = 'Loading sample scene…';
+      loadLyraScene('fallback-test', onProgress, (pc) => onReady(pc, true));
+    });
+
+    // ── Drop-zone file browser ───────────────────────────────
+    const dropZone  = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag-over');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('drag-over');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+      const file = e.dataTransfer.files[0];
+      if (file) handleFileUpload(file);
+    });
+
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files[0]) handleFileUpload(fileInput.files[0]);
+    });
+
+    // Upload to backend (full polling wired in Part D)
+    async function handleFileUpload(file) {
+      const statusArea = document.getElementById('status-area');
+      const statusText = document.getElementById('status-text');
+      const bar        = document.getElementById('progress-bar');
+      statusArea.classList.add('visible');
+      statusText.textContent = `Uploading ${file.name}…`;
+
+      const form = new FormData();
+      form.append('file', file);
+
+      try {
+        const res  = await fetch(`${API_BASE}/api/process-venue`, { method: 'POST', body: form });
+        const data = await res.json();
+        const jobId = data.job_id;
+        statusText.textContent = 'Processing…';
+        bar.style.width = '15%';
+
+        // Poll until complete
+        const poll = setInterval(async () => {
+          const jr   = await fetch(`${API_BASE}/api/job/${jobId}`);
+          const job  = await jr.json();
+          bar.style.width = job.progress + '%';
+
+          // Progress-based status messages
+          if (job.progress < 20)       statusText.textContent = 'Uploading venue photo…';
+          else if (job.progress < 35)  statusText.textContent = 'Warming up GPU on Modal (~60s)…';
+          else if (job.progress < 80)  statusText.textContent = 'Generating 3D world with NVIDIA Lyra (~3 min)…';
+          else                         statusText.textContent = 'Finalising scene…';
+
+          if (job.status === 'complete') {
+            clearInterval(poll);
+            statusText.textContent = job.demo_mode ? 'Loading demo scene…' : 'Scene ready!';
+            loadLyraScene(job.demo_mode ? 'fallback-test' : jobId, onProgress, (pc) => onReady(pc, job.demo_mode));
+          } else if (job.status === 'failed' || job.status === 'error') {
+            clearInterval(poll);
+            statusText.textContent = 'Processing failed — loading demo scene…';
+            loadLyraScene('fallback-test', onProgress, (pc) => onReady(pc, true));
+          }
+        }, 2000);
+      } catch {
+        statusText.textContent = 'Upload failed — loading fallback scene';
+        loadLyraScene('fallback-test', onProgress, (pc) => onReady(pc, true));
+      }
+    }
+  </script>
+</body>
+</html>
