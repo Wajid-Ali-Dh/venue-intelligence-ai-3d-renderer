@@ -41,7 +41,7 @@
 
 ---
 
-## Required File Structure
+## File Structure
 
 ```
 eventpulse-venue/
